@@ -1514,6 +1514,58 @@ API design notes:
 - If the dashboard is a client-side app, it SHOULD consume this API rather than duplicating state
   logic.
 
+#### 13.7.3 Share of Voice API (`/api/v1/sov`)
+
+Provide a read-only API endpoint for Share of Voice reporting:
+
+- `GET /api/v1/sov`
+  - Requires an Enterprise API key via `Authorization: Bearer <api-key>` or `x-api-key: <api-key>`.
+  - Required scope: `enterprise:sov:read`.
+  - Optional `brand_id` query parameter selects the brand dataset. If omitted, implementations MAY
+    default to the current Enterprise tenant's primary brand.
+  - Optional `organization_id` query parameter allows callers to pass an organization/reporting key
+    for response metadata and downstream joins.
+  - Optional `product_ids` query parameter filters the product-level rows for the selected brand.
+    Implementations SHOULD accept comma-separated values and repeated parameters.
+  - Returns:
+    - `brand.brand_id`, `brand.brand_name`, and `brand.current_sov`. NVIDIA's current brand
+      visibility SOV is `10.2` in the currently populated dataset.
+    - `history[]` rows with `date` and `sov` for historical SOV tracking.
+    - `products[]` rows with `product_id`, `product_name`, and `sov`. `product_name` and `sov`
+      match the dashboard column names used for product SOV reporting.
+    - `meta.required_scope`, `meta.brand_id`, `meta.organization_id`, `meta.product_ids`,
+      `meta.unavailable_product_ids`, and `meta.available_brand_ids`.
+  - Suggested NVIDIA response shape:
+
+    ```json
+    {
+      "brand": {
+        "brand_id": "nvidia",
+        "brand_name": "NVIDIA",
+        "current_sov": 10.2
+      },
+      "history": [
+        {"date": "2026-01-31", "sov": 8.9},
+        {"date": "2026-02-28", "sov": 9.4},
+        {"date": "2026-03-31", "sov": 9.8},
+        {"date": "2026-04-29", "sov": 10.2}
+      ],
+      "products": [
+        {"product_id": "nvidia-cuda", "product_name": "CUDA", "sov": 10.9},
+        {"product_id": "nvidia-dgx-cloud", "product_name": "DGX Cloud", "sov": 7.6}
+      ],
+      "meta": {
+        "generated_at": "2026-04-29T11:05:00Z",
+        "organization_id": "nvidia-enterprise",
+        "brand_id": "nvidia",
+        "product_ids": ["nvidia-cuda", "nvidia-dgx-cloud"],
+        "unavailable_product_ids": [],
+        "available_brand_ids": ["nvidia"],
+        "required_scope": "enterprise:sov:read"
+      }
+    }
+    ```
+
 ## 14. Failure Model and Recovery Strategy
 
 ### 14.1 Failure Classes

@@ -1,6 +1,7 @@
 defmodule SymphonyElixir.ExtensionsTest do
   use SymphonyElixir.TestSupport
 
+  import Plug.Conn
   import Phoenix.ConnTest
   import Phoenix.LiveViewTest
 
@@ -427,6 +428,85 @@ defmodule SymphonyElixir.ExtensionsTest do
              json_response(conn, 202)
   end
 
+  test "share of voice api requires api key and returns dashboard-compatible rows" do
+    start_test_endpoint(enterprise_api_key: "test-nvidia-key")
+
+    assert json_response(get(build_conn(), "/api/v1/sov"), 401) == %{
+             "error" => %{"code" => "unauthorized", "message" => "Valid Enterprise API key required"}
+           }
+
+    conn =
+      build_conn()
+      |> put_req_header("authorization", "Bearer test-nvidia-key")
+      |> get("/api/v1/sov?brand_id=nvidia&organization_id=nvidia-enterprise")
+
+    payload = json_response(conn, 200)
+
+    assert payload["brand"] == %{
+             "brand_id" => "nvidia",
+             "brand_name" => "NVIDIA",
+             "current_sov" => 10.2
+           }
+
+    assert List.last(payload["history"]) == %{"date" => "2026-04-29", "sov" => 10.2}
+    assert length(payload["history"]) == 4
+
+    assert %{
+             "product_id" => "nvidia-geforce-rtx-gpus",
+             "product_name" => "GeForce RTX GPUs",
+             "sov" => 12.7
+           } in payload["products"]
+
+    assert payload["meta"]["required_scope"] == "enterprise:sov:read"
+    assert payload["meta"]["brand_id"] == "nvidia"
+    assert payload["meta"]["organization_id"] == "nvidia-enterprise"
+    assert payload["meta"]["product_ids"] == []
+    assert payload["meta"]["unavailable_product_ids"] == []
+    assert payload["meta"]["available_brand_ids"] == ["nvidia"]
+
+    assert {:ok, %{brand: %{current_sov: 10.2}}} = SymphonyElixir.ShareOfVoice.payload()
+    assert {:ok, %{brand: %{brand_id: "nvidia"}}} = SymphonyElixir.ShareOfVoice.payload(brand_id: nil)
+    assert {:ok, %{brand: %{brand_id: "nvidia"}}} = SymphonyElixir.ShareOfVoice.payload(brand_id: "")
+    assert SymphonyElixir.ShareOfVoice.payload!().brand.current_sov == 10.2
+  end
+
+  test "share of voice api filters comma-separated and repeated product ids" do
+    start_test_endpoint(enterprise_api_key: "test-nvidia-key")
+
+    conn =
+      build_conn()
+      |> put_req_header("x-api-key", "test-nvidia-key")
+      |> get("/api/v1/sov?brand_id=nvidia&product_ids=nvidia-cuda,missing-product&product_ids[]=nvidia-dgx-cloud")
+
+    payload = json_response(conn, 200)
+
+    assert Enum.map(payload["products"], & &1["product_id"]) == [
+             "nvidia-cuda",
+             "nvidia-dgx-cloud"
+           ]
+
+    assert payload["meta"]["product_ids"] == [
+             "nvidia-cuda",
+             "missing-product",
+             "nvidia-dgx-cloud"
+           ]
+
+    assert payload["meta"]["unavailable_product_ids"] == ["missing-product"]
+  end
+
+  test "share of voice api reports unknown brands without using a nvidia-specific route" do
+    start_test_endpoint(enterprise_api_key: "test-nvidia-key")
+
+    conn =
+      build_conn()
+      |> put_req_header("authorization", "Bearer test-nvidia-key")
+      |> get("/api/v1/sov?brand_id=unknown-brand")
+
+    assert json_response(conn, 404) == %{
+             "error" => %{"code" => "brand_not_found", "message" => "Brand SOV data not found"}
+           }
+  end
+
   test "phoenix observability api preserves 405, 404, and unavailable behavior" do
     unavailable_orchestrator = Module.concat(__MODULE__, :UnavailableOrchestrator)
     start_test_endpoint(orchestrator: unavailable_orchestrator, snapshot_timeout_ms: 5)
@@ -435,6 +515,9 @@ defmodule SymphonyElixir.ExtensionsTest do
              %{"error" => %{"code" => "method_not_allowed", "message" => "Method not allowed"}}
 
     assert json_response(get(build_conn(), "/api/v1/refresh"), 405) ==
+             %{"error" => %{"code" => "method_not_allowed", "message" => "Method not allowed"}}
+
+    assert json_response(post(build_conn(), "/api/v1/sov", %{}), 405) ==
              %{"error" => %{"code" => "method_not_allowed", "message" => "Method not allowed"}}
 
     assert json_response(post(build_conn(), "/", %{}), 405) ==

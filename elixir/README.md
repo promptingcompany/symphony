@@ -156,9 +156,81 @@ codex:
 The observability UI now runs on a minimal Phoenix stack:
 
 - LiveView for the dashboard at `/`
-- JSON API for operational debugging under `/api/v1/*`
+- JSON API for operational debugging and read-only reporting under `/api/v1/*`
 - Bandit as the HTTP server
 - Phoenix dependency static assets for the LiveView client bootstrap
+
+## Share of Voice API
+
+`GET /api/v1/sov` exposes read-only Share of Voice data for reporting integrations. The endpoint is
+general-purpose; NVIDIA is the currently populated brand dataset.
+
+Authentication:
+
+- Send `Authorization: Bearer <api-key>` or `x-api-key: <api-key>`.
+- The server accepts the configured `enterprise_api_key`, `NVIDIA_SOV_API_KEY`, or
+  `ENTERPRISE_API_KEY`.
+- Required API scope: `enterprise:sov:read`.
+
+Request parameters:
+
+- `brand_id` is optional and defaults to `nvidia`.
+- `organization_id` is optional and echoed in `meta.organization_id` for caller-side reporting joins.
+- `product_ids` is optional. Omit it to return all available product rows for the selected brand.
+- Use a comma-separated value such as `product_ids=nvidia-cuda,nvidia-dgx-cloud`, repeated
+  `product_ids` parameters, or `product_ids[]` parameters.
+
+Response fields:
+
+- `brand.brand_id`, `brand.brand_name`, and `brand.current_sov` identify the selected brand and its
+  current brand visibility SOV. The current NVIDIA value is `10.2`.
+- `history[]` contains historical SOV rows with `date` and `sov`.
+- `products[]` contains product-level rows with `product_id`, `product_name`, and `sov`.
+- `meta.required_scope` repeats the required scope.
+- `meta.brand_id` and `meta.organization_id` identify the selected brand and optional organization
+  filter.
+- `meta.product_ids` lists requested product IDs after parsing.
+- `meta.unavailable_product_ids` lists requested product IDs that are not currently available.
+- `meta.available_brand_ids` lists brand IDs currently available from the backing dataset.
+
+Example request:
+
+```bash
+curl \
+  -H "Authorization: Bearer $NVIDIA_SOV_API_KEY" \
+  "http://localhost:4000/api/v1/sov?brand_id=nvidia&organization_id=nvidia-enterprise&product_ids=nvidia-cuda,nvidia-dgx-cloud"
+```
+
+Example response:
+
+```json
+{
+  "brand": {
+    "brand_id": "nvidia",
+    "brand_name": "NVIDIA",
+    "current_sov": 10.2
+  },
+  "history": [
+    {"date": "2026-01-31", "sov": 8.9},
+    {"date": "2026-02-28", "sov": 9.4},
+    {"date": "2026-03-31", "sov": 9.8},
+    {"date": "2026-04-29", "sov": 10.2}
+  ],
+  "products": [
+    {"product_id": "nvidia-cuda", "product_name": "CUDA", "sov": 10.9},
+    {"product_id": "nvidia-dgx-cloud", "product_name": "DGX Cloud", "sov": 7.6}
+  ],
+  "meta": {
+    "generated_at": "2026-04-29T11:05:00Z",
+    "organization_id": "nvidia-enterprise",
+    "brand_id": "nvidia",
+    "product_ids": ["nvidia-cuda", "nvidia-dgx-cloud"],
+    "unavailable_product_ids": [],
+    "available_brand_ids": ["nvidia"],
+    "required_scope": "enterprise:sov:read"
+  }
+}
+```
 
 ## Project Layout
 
