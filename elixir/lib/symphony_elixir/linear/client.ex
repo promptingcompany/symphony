@@ -54,6 +54,51 @@ defmodule SymphonyElixir.Linear.Client do
   }
   """
 
+  @query_by_labels """
+  query SymphonyLinearPollByLabels($labelNames: [String!]!, $stateNames: [String!]!, $first: Int!, $relationFirst: Int!, $after: String) {
+    issues(filter: {labels: {name: {in: $labelNames}}, state: {name: {in: $stateNames}}}, first: $first, after: $after) {
+      nodes {
+        id
+        identifier
+        title
+        description
+        priority
+        state {
+          name
+        }
+        branchName
+        url
+        assignee {
+          id
+        }
+        labels {
+          nodes {
+            name
+          }
+        }
+        inverseRelations(first: $relationFirst) {
+          nodes {
+            type
+            issue {
+              id
+              identifier
+              state {
+                name
+              }
+            }
+          }
+        }
+        createdAt
+        updatedAt
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+  """
+
   @query_by_ids """
   query SymphonyLinearIssuesById($ids: [ID!]!, $first: Int!, $relationFirst: Int!) {
     issues(filter: {id: {in: $ids}}, first: $first) {
@@ -107,17 +152,22 @@ defmodule SymphonyElixir.Linear.Client do
   def fetch_candidate_issues do
     tracker = Config.settings!().tracker
     project_slug = tracker.project_slug
+    label_names = tracker.required_labels
 
     cond do
       is_nil(tracker.api_key) ->
         {:error, :missing_linear_api_token}
 
-      is_nil(project_slug) ->
-        {:error, :missing_linear_project_slug}
+      is_nil(project_slug) and label_names == [] ->
+        {:error, :missing_linear_dispatch_scope}
 
       true ->
         with {:ok, assignee_filter} <- routing_assignee_filter() do
-          do_fetch_by_states(project_slug, tracker.active_states, assignee_filter)
+          if label_names == [] do
+            do_fetch_by_states(project_slug, tracker.active_states, assignee_filter)
+          else
+            do_fetch_by_labels(label_names, tracker.active_states, assignee_filter)
+          end
         end
     end
   end
@@ -131,16 +181,21 @@ defmodule SymphonyElixir.Linear.Client do
     else
       tracker = Config.settings!().tracker
       project_slug = tracker.project_slug
+      label_names = tracker.required_labels
 
       cond do
         is_nil(tracker.api_key) ->
           {:error, :missing_linear_api_token}
 
-        is_nil(project_slug) ->
-          {:error, :missing_linear_project_slug}
+        is_nil(project_slug) and label_names == [] ->
+          {:error, :missing_linear_dispatch_scope}
 
         true ->
-          do_fetch_by_states(project_slug, normalized_states, nil)
+          if label_names == [] do
+            do_fetch_by_states(project_slug, normalized_states, nil)
+          else
+            do_fetch_by_labels(label_names, normalized_states, nil)
+          end
       end
     end
   end
@@ -240,6 +295,10 @@ defmodule SymphonyElixir.Linear.Client do
     do_fetch_by_states_page(project_slug, state_names, assignee_filter, nil, [])
   end
 
+  defp do_fetch_by_labels(label_names, state_names, assignee_filter) do
+    do_fetch_by_labels_page(label_names, state_names, assignee_filter, nil, [])
+  end
+
   defp do_fetch_by_states_page(project_slug, state_names, assignee_filter, after_cursor, acc_issues) do
     with {:ok, body} <-
            graphql(@query, %{
@@ -261,6 +320,30 @@ defmodule SymphonyElixir.Linear.Client do
 
         {:error, reason} ->
           {:error, reason}
+      end
+    end
+  end
+
+  defp do_fetch_by_labels_page(label_names, state_names, assignee_filter, after_cursor, acc_issues) do
+    with {:ok, body} <-
+           graphql(@query_by_labels, %{
+             labelNames: label_names,
+             stateNames: state_names,
+             first: @issue_page_size,
+             relationFirst: @issue_page_size,
+             after: after_cursor
+           }),
+         {:ok, issues, page_info} <- decode_linear_page_response(body, assignee_filter) do
+      required = MapSet.new(Enum.map(label_names, &String.downcase/1))
+      filtered_issues = Enum.filter(issues, &(required == MapSet.intersection(required, MapSet.new(&1.labels))))
+      updated_acc = prepend_page_issues(filtered_issues, acc_issues)
+
+      case next_page_cursor(page_info) do
+        {:ok, next_cursor} ->
+          do_fetch_by_labels_page(label_names, state_names, assignee_filter, next_cursor, updated_acc)
+
+        :done ->
+          {:ok, finalize_paginated_issues(updated_acc)}
       end
     end
   end

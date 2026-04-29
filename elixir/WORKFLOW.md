@@ -1,11 +1,12 @@
 ---
 tracker:
   kind: linear
-  project_slug: "symphony-0c79b11b75ea"
+  api_key: $LINEAR_API_KEY
+  required_labels:
+    - Symphony
   active_states:
     - Todo
     - In Progress
-    - Merging
     - Rework
   terminal_states:
     - Closed
@@ -19,21 +20,41 @@ workspace:
   root: ~/code/symphony-workspaces
 hooks:
   after_create: |
-    git clone --depth 1 https://github.com/openai/symphony .
-    if command -v mise >/dev/null 2>&1; then
-      cd elixir && mise trust && mise exec -- mix deps.get
+    set -eu
+    SOURCE_REPO="/Users/albert/Documents/dev/ctrl0"
+    ISSUE="$(basename "$PWD")"
+    BRANCH_SLUG="$(printf '%s' "$ISSUE" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
+    BRANCH="albert/$BRANCH_SLUG"
+    git -C "$SOURCE_REPO" fetch origin main
+    git -C "$SOURCE_REPO" worktree prune
+    if git -C "$SOURCE_REPO" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+      git -C "$SOURCE_REPO" worktree add --force "$PWD" "$BRANCH"
+    else
+      git -C "$SOURCE_REPO" worktree add -b "$BRANCH" "$PWD" origin/main
     fi
+    bun install --frozen-lockfile
+  before_run: |
+    set -eu
+    test -f package.json
+    bun install --frozen-lockfile
   before_remove: |
-    cd elixir && mise exec -- mix workspace.before_remove
+    set -eu
+    SOURCE_REPO="/Users/albert/Documents/dev/ctrl0"
+    WORKSPACE="$(pwd -P)"
+    if [ -d "$SOURCE_REPO/.git" ]; then
+      cd /
+      git -C "$SOURCE_REPO" worktree remove --force "$WORKSPACE" 2>/dev/null || true
+      git -C "$SOURCE_REPO" worktree prune || true
+    fi
 agent:
-  max_concurrent_agents: 10
+  max_concurrent_agents: 3
   max_turns: 20
 codex:
-  command: codex --config shell_environment_policy.inherit=all --config 'model="gpt-5.5"' --config model_reasoning_effort=xhigh app-server
+  command: codex --config shell_environment_policy.inherit=all app-server
   approval_policy: never
-  thread_sandbox: workspace-write
+  thread_sandbox: danger-full-access
   turn_sandbox_policy:
-    type: workspaceWrite
+    type: dangerFullAccess
 ---
 
 You are working on a Linear ticket `{{ issue.identifier }}`
@@ -68,6 +89,10 @@ Instructions:
 3. Final message must report completed actions and blockers only. Do not include "next steps for user".
 
 Work only in the provided repository copy. Do not touch any other path.
+
+The provided repository copy is a per-issue git worktree of `promptingcompany/ctrl0`.
+Implement product/application changes in that `ctrl0` workspace, not in the Symphony orchestrator
+repository.
 
 ## Prerequisite: Linear MCP or `linear_graphql` tool is available
 
