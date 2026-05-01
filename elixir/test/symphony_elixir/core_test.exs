@@ -50,6 +50,13 @@ defmodule SymphonyElixir.CoreTest do
 
     write_workflow_file!(Workflow.workflow_file_path(),
       tracker_api_token: "token",
+      tracker_project_slug: ""
+    )
+
+    assert {:error, :missing_linear_dispatch_scope} = Config.validate!()
+
+    write_workflow_file!(Workflow.workflow_file_path(),
+      tracker_api_token: "token",
       tracker_project_slug: nil,
       tracker_required_labels: ["Symphony"]
     )
@@ -114,11 +121,16 @@ defmodule SymphonyElixir.CoreTest do
 
     hooks = Map.get(config, "hooks", %{})
     assert is_map(hooks)
-    assert Map.get(hooks, "after_create") =~ "SOURCE_REPO=\"/Users/albert/Documents/dev/ctrl0\""
+    assert Map.get(hooks, "after_create") =~ "SOURCE_REPO=\"${SYMPHONY_SOURCE_REPO:-$HOME/Documents/dev/ctrl0}\""
     assert Map.get(hooks, "after_create") =~ "git -C \"$SOURCE_REPO\" worktree add"
     assert Map.get(hooks, "after_create") =~ "bun install --frozen-lockfile"
+    assert Map.get(hooks, "before_run") =~ "git rev-parse --is-inside-work-tree"
     assert Map.get(hooks, "before_run") =~ "test -f package.json"
     assert Map.get(hooks, "before_remove") =~ "git -C \"$SOURCE_REPO\" worktree remove --force"
+
+    codex = Map.get(config, "codex", %{})
+    assert Map.get(codex, "thread_sandbox") == "workspace-write"
+    assert Map.get(codex, "turn_sandbox_policy") == %{"type" => "workspaceWrite"}
 
     assert String.trim(prompt) != ""
     assert is_binary(Config.workflow_prompt())

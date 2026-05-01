@@ -344,6 +344,9 @@ defmodule SymphonyElixir.Linear.Client do
 
         :done ->
           {:ok, finalize_paginated_issues(updated_acc)}
+
+        {:error, reason} ->
+          {:error, reason}
       end
     end
   end

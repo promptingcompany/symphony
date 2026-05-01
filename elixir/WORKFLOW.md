@@ -21,7 +21,7 @@ workspace:
 hooks:
   after_create: |
     set -eu
-    SOURCE_REPO="/Users/albert/Documents/dev/ctrl0"
+    SOURCE_REPO="${SYMPHONY_SOURCE_REPO:-$HOME/Documents/dev/ctrl0}"
     ISSUE="$(basename "$PWD")"
     BRANCH_SLUG="$(printf '%s' "$ISSUE" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
     BRANCH="albert/$BRANCH_SLUG"
@@ -35,11 +35,25 @@ hooks:
     bun install --frozen-lockfile
   before_run: |
     set -eu
+    SOURCE_REPO="${SYMPHONY_SOURCE_REPO:-$HOME/Documents/dev/ctrl0}"
+    ISSUE="$(basename "$PWD")"
+    BRANCH_SLUG="$(printf '%s' "$ISSUE" | tr '[:upper:]' '[:lower:]' | sed 's/[^a-z0-9._-]/-/g')"
+    BRANCH="albert/$BRANCH_SLUG"
+    if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+      find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+      git -C "$SOURCE_REPO" fetch origin main
+      git -C "$SOURCE_REPO" worktree prune
+      if git -C "$SOURCE_REPO" show-ref --verify --quiet "refs/heads/$BRANCH"; then
+        git -C "$SOURCE_REPO" worktree add --force "$PWD" "$BRANCH"
+      else
+        git -C "$SOURCE_REPO" worktree add -b "$BRANCH" "$PWD" origin/main
+      fi
+    fi
     test -f package.json
     bun install --frozen-lockfile
   before_remove: |
     set -eu
-    SOURCE_REPO="/Users/albert/Documents/dev/ctrl0"
+    SOURCE_REPO="${SYMPHONY_SOURCE_REPO:-$HOME/Documents/dev/ctrl0}"
     WORKSPACE="$(pwd -P)"
     if [ -d "$SOURCE_REPO/.git" ]; then
       cd /
@@ -52,9 +66,9 @@ agent:
 codex:
   command: codex --config shell_environment_policy.inherit=all app-server
   approval_policy: never
-  thread_sandbox: danger-full-access
+  thread_sandbox: workspace-write
   turn_sandbox_policy:
-    type: dangerFullAccess
+    type: workspaceWrite
 ---
 
 You are working on a Linear ticket `{{ issue.identifier }}`
