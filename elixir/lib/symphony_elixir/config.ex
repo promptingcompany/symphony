@@ -134,7 +134,7 @@ defmodule SymphonyElixir.Config do
   end
 
   defp missing_linear_dispatch_scope?(tracker) do
-    blank_string?(tracker.project_slug) and tracker.required_labels == []
+    blank_string?(tracker.project_slug) and Enum.all?(tracker.required_labels, &(not is_binary(&1) or String.trim(&1) == ""))
   end
 
   defp blank_string?(value) when is_binary(value), do: String.trim(value) == ""
