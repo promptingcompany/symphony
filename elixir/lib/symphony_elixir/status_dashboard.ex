@@ -393,16 +393,24 @@ defmodule SymphonyElixir.StatusDashboard do
   end
 
   defp format_project_link_lines do
+    tracker = Config.settings!().tracker
+
     project_part =
-      case Config.settings!().tracker.project_slug do
+      case tracker.project_slug do
         project_slug when is_binary(project_slug) and project_slug != "" ->
           colorize(linear_project_url(project_slug), @ansi_cyan)
 
         _ ->
-          colorize("n/a", @ansi_gray)
+          case tracker.required_labels do
+            labels when is_list(labels) and labels != [] ->
+              colorize("labels: " <> Enum.join(labels, ", "), @ansi_cyan)
+
+            _ ->
+              colorize("n/a", @ansi_gray)
+          end
       end
 
-    project_line = colorize("│ Project: ", @ansi_bold) <> project_part
+    project_line = colorize("│ Scope: ", @ansi_bold) <> project_part
 
     case dashboard_url() do
       url when is_binary(url) ->

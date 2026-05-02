@@ -125,13 +125,20 @@ defmodule SymphonyElixir.Config do
       settings.tracker.kind == "linear" and not is_binary(settings.tracker.api_key) ->
         {:error, :missing_linear_api_token}
 
-      settings.tracker.kind == "linear" and not is_binary(settings.tracker.project_slug) ->
-        {:error, :missing_linear_project_slug}
+      settings.tracker.kind == "linear" and missing_linear_dispatch_scope?(settings.tracker) ->
+        {:error, :missing_linear_dispatch_scope}
 
       true ->
         :ok
     end
   end
+
+  defp missing_linear_dispatch_scope?(tracker) do
+    blank_string?(tracker.project_slug) and Enum.all?(tracker.required_labels, &(not is_binary(&1) or String.trim(&1) == ""))
+  end
+
+  defp blank_string?(value) when is_binary(value), do: String.trim(value) == ""
+  defp blank_string?(_value), do: true
 
   defp format_config_error(reason) do
     case reason do
